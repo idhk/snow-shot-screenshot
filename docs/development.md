@@ -1,87 +1,153 @@
-## 开发文档
+# Developing Snow Shot
 
-GUI 框架使用 [Tauri](https://tauri.app/) 
-Web 开发框架使用 [Next.js](https://nextjs.org/) 
-UI 组件库使用 [Ant Design](https://ant.design/)
+Snow Shot uses C++ / Qt for its desktop interface and Rust for native services.
+Start with the platform instructions below, and follow [AGENTS.md](../AGENTS.md)
+and the [contribution guidelines](../CONTRIBUTING.md) when preparing a change.
 
-### Git 工作流规范
+## Get the source
 
-在开始开发之前，请务必阅读 [Git 工作流规范](./git-workflow.md)，了解项目的分支管理和提交规范。
-
-项目已配置自动化工具来确保代码质量和提交规范：
-- **Husky**: Git hooks 管理
-- **Commitlint**: Commit message 格式检查
-- **Lint-staged**: 提交前自动格式化代码
-- **EditorConfig**: 统一编辑器配置（缩进、行尾符等）
-- **Git Attributes**: 统一使用 LF 行尾符
-
-### 开发环境
-
-| 软件                                         | 版本       |
-| -------------------------------------------- | ---------- |
-| 操作系统                                     | Windows 11 |
-| [Node.js](https://nodejs.org)                | 20.11.0    |
-| [pnpm](https://pnpm.io/)                     | 10.0.0     |
-| [yarn](https://classic.yarnpkg.com/lang/en/) | 1.22.22    |
-| [rust](https://rust-lang.org)                | 1.84.1     |
-| [cargo](https://rust-lang.org)               | 1.84.1     |
-
-### 运行项目
-
-#### 1. 准备 Excalidraw
-
-在安装 Snow Shot 的项目依赖前，还需要手动准备一下 [@mg-chao/excalidraw](https://github.com/mg-chao/excalidraw) 项目作为项目的依赖。
-
-因为 Snow Shot 需要自定义 Excalidraw 非常多的功能，Excalidraw 的官方组件远远没法满足 Snow Shot 的支持。
-
-将 `@mg-chao/excalidraw` 项目 `clone` 到 Snow Shot 的同级目录后，使用 git 切换到项目的 `custom/master` 分支，然后使用以下命令安装依赖。
-
-```bash
-yarn i
+```sh
+git clone --recurse-submodules https://github.com/mg-chao/snow-apps.git
+cd snow-apps
 ```
 
-Excalidraw 使用 yarn 作为包管理器，这点和 Snow Shot 不同。
+For an existing checkout, initialize its submodules with:
 
-接着回到 Snow Shot 目录，运行命令以构建 Excalidraw。
-
-```bash
-pnpm update:excalidraw
+```sh
+git submodule update --init --recursive
 ```
 
-#### 2. 准备 ONNX 模型的运行环境
+## Windows
 
-Snow Shot 使用 ONNX 调用文本识别模型，为了更好的兼容性，使用了静态编译来包含模型所需的库。所以需要下载将 ONNX Runtime 的静态库放到 `src-tauri/lib` 目录下供静态编译使用。
+The toolchain requires Visual Studio 2026 developer tools, MSVC 14.51,
+CMake 4.2+, Rust 1.97.1, and the repository-managed Qt / vcpkg dependencies.
+Run these commands from the repository root in PowerShell:
 
-ONNX Runtime 可以从 [ONNX Runtime Releases](https://github.com/supertone-inc/onnxruntime-build/releases) 下载，选择 `onnxruntime-win-x64-static_lib-1.22.1.zip`。
-
-下载完毕后将 `onnxruntime.lib` 文件放到 `src-tauri/lib` 下即可。
-
-#### 3. 准备视频录制环境（可选）
-
-为了完成视频录制，Snow Shot 选择调用 FFmpeg CLI 进行屏幕录制。如果不准备进行视频录制相关功能的开发，可以选择不安装 FFmpeg。
-
-可以从 [FFmpeg Builds](https://www.gyan.dev/ffmpeg/builds/) 下载 FFmpeg 的 CLI 程序，然后将 `ffmpeg.exe` 文件放入 `src-tauri/ffmpeg` 中。
-
-#### 4. 安装前端依赖
-
-使用以下命令安装前端依赖。
-
-```bash
-pnpm i
+```powershell
+./scripts/bootstrap.ps1
+./scripts/build.ps1 -Preset windows-msvc-debug -Target snow_shot
+./scripts/run-snow-shot.ps1
 ```
 
-#### 5. 运行
+For ARM64 prerequisites, native validation, and packaging, follow the
+[Windows ARM64 guide](../docs-windows-arm64-build.md).
 
-安装完成后，使用以下命令调试项目
+## macOS
 
-```bash
-pnpm tauri dev
+Follow the [macOS build guide](../docs-macos-build.md) to provision Xcode,
+Qt 6.12.0, Rust, and the native dependencies. An Apple Silicon development build:
+
+```sh
+scripts/bootstrap-macos.sh snow-shot-macos-arm64-debug
+scripts/build.sh snow-shot-macos-arm64-debug --target snow_shot
+scripts/run-snow-shot.sh snow-shot-macos-arm64-debug --no-build
 ```
-#### 6. 打包
 
-开发完成后，使用一下命令打包项目
+Intel Macs use the corresponding `snow-shot-macos-x64-debug` preset.
+Release packaging has additional toolchain and signing requirements; use the
+platform guide rather than copying development build output into a release.
 
-```bash
-pnpm build 
-pnpm tauri build
+## Focused validation
+
+Run only tests covering your change. The full test suite is not part of the
+default development workflow. Build a related test target before running it:
+
+```sh
+ctest --preset test-windows-msvc-debug -R '<related-test-regex>' --output-on-failure
 ```
+
+For Rust changes, run `cargo test -p <crate>` inside `snow-crates/`.
+Use the platform's **performance** preset for related benchmarks.
+See [AGENTS.md](../AGENTS.md) for formatting, linting, translations, and test naming.
+
+## Maintain the drawing submodules
+
+[snow-draw-engine](https://github.com/mg-chao/snow-draw-engine) contains the Rust
+workspace and C API. [snow_draw_qt](https://github.com/mg-chao/snow_draw_qt)
+provides the Qt canvas. Keep both checkouts at the root of Snow Apps. The Qt
+target and the Snow Shot Rust bundle use the same engine checkout.
+[snow-draw-gpui](https://github.com/mg-chao/snow-draw-gpui) is maintained separately.
+
+After building the Windows dependencies, check the shared API from the repository root.
+
+```powershell
+cargo test --locked --manifest-path snow-draw-engine/Cargo.toml -p snow-draw-engine-c abi::layout_tests
+./scripts/build.ps1 -Preset windows-msvc-debug -Target snow-canvas-abi-layout-tests
+ctest --preset test-windows-msvc-debug -R '^snow-canvas-abi-layout-tests$' --output-on-failure
+```
+
+Commit and push changes in each affected repository first. When the C API changes,
+update both revisions together in Snow Apps.
+
+```sh
+git add snow-draw-engine snow_draw_qt
+git commit -m "build(canvas): update drawing submodules"
+```
+
+## Maintain the OCR submodule
+
+[`snow-crates/crates/simd-paddle-ocr-rs/`](../snow-crates/crates/simd-paddle-ocr-rs/)
+is a Git submodule with its own
+[repository](https://github.com/mg-chao/simd-paddle-ocr-rs), history, branches,
+and releases. The parent repository records the exact OCR commit to check out.
+The submodule is excluded from the Snow Crates Cargo workspace so it retains
+its own pinned nightly toolchain and lockfile. Run its Cargo commands from
+the submodule directory.
+
+Submodule updates normally check out a detached HEAD. Before editing OCR code,
+switch to `main` or a feature branch inside the submodule:
+
+```sh
+git -C snow-crates/crates/simd-paddle-ocr-rs switch main
+```
+
+Follow the submodule's README and AGENTS.md for build and validation commands.
+Commit and push OCR changes to its own repository first, then record the new
+revision in the parent repository:
+
+```sh
+git add snow-crates/crates/simd-paddle-ocr-rs
+git commit -m "build(ocr): update simd paddle ocr submodule"
+```
+
+## Maintain the updater submodule
+
+Windows builds of Snow Shot and Snow Shot Mini share the
+[Snow Updater](https://github.com/mg-chao/snow-updater) submodule at
+`snow_shot/rust/snow-shot-updater`. It has its own Cargo workspace and
+lockfile. Both builds and the release script read the public verification
+keys from `resources/update-trusted-keys.json` inside the submodule.
+The submodule includes its own copy of the `snow-diagnostics` panic hook
+so it can build independently. Review changes to the shared hook in
+`snow-crates/crates/snow-diagnostics` for any fixes the updater also needs.
+
+Start a branch from the pinned revision before editing the updater. Run
+the focused tests from the submodule directory.
+
+```sh
+cd snow_shot/rust/snow-shot-updater
+git switch -c fix/updater-change
+cargo test --locked -p snow-shot-updater
+cargo test --locked -p snow-shot-updater --features mini --lib
+```
+
+Commit and push the updater changes to its own repository first. Once the
+desired revision is available there, check it out in the submodule and
+record the new pin from the Snow Shot repository root.
+
+```sh
+git add snow_shot/rust/snow-shot-updater
+git commit -m "build(updater): update snow updater submodule"
+```
+
+## Packaging and releases
+
+- [Release and package-manager maintenance](snow-shot-releases.md)
+- [macOS packaging and local signing](../docs-macos-build.md#app-bundles-and-packaging)
+- [Windows ARM64 release validation](../docs-windows-arm64-build.md#installation-updates-and-release-gates)
+- [Microsoft Store packaging](snow-shot-msix.md)
+
+## README assets
+
+The [README asset notes](images/readme/README.md) document the original feature
+illustrations and the design references used for the project homepage.
